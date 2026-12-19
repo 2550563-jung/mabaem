@@ -47,7 +47,12 @@
   body.admin #uploadBox{display:block}
   #uploadBox.drag{background:#dce9d2}
   #uploadBox p{margin:6px 0;color:var(--sub);font-size:14px}
-  #progressList{text-align:left;font-size:13px;margin-top:10px}
+  .opt{font-size:14px;display:inline-flex;gap:6px;align-items:center;margin:4px 0}
+  .pbar{height:10px;background:#fff;border-radius:999px;overflow:hidden;margin:10px 0 6px}
+  #pfill{height:100%;width:0;background:var(--accent);transition:width .2s}
+  #ptext{font-size:14px;font-weight:600}
+  .row2{display:flex;gap:8px;justify-content:center;margin-top:8px}
+  #progressList{text-align:left;font-size:13px;margin-top:10px;max-height:220px;overflow:auto}
   #progressList div{padding:3px 0}
   .ok{color:var(--accent)} .err{color:var(--danger)}
   /* 모달 */
@@ -81,8 +86,18 @@
 <main>
   <div id="uploadBox">
     <button class="primary" id="pickBtn">＋ 사진·동영상 올리기</button>
-    <p>여기로 파일을 끌어다 놓아도 돼요 · 파일당 최대 50MB</p>
+    <p>여러 개를 한꺼번에 골라도 돼요 · 여기로 끌어다 놓아도 돼요 · 파일당 최대 50MB</p>
+    <label class="opt"><input type="checkbox" id="compress" checked> 사진 용량 줄여서 올리기 (긴 변 2560px, 권장)</label>
+    <p id="usage"></p>
     <input type="file" id="fileInput" accept="image/*,video/*" multiple hidden>
+    <div id="totalBox" hidden>
+      <div class="pbar"><div id="pfill"></div></div>
+      <div id="ptext"></div>
+      <div class="row2">
+        <button id="stopBtn">멈추기</button>
+        <button id="retryBtn" hidden>실패한 것 다시 올리기</button>
+      </div>
+    </div>
     <div id="progressList"></div>
   </div>
 
@@ -149,6 +164,8 @@ async function load(){
   const { data, error } = await sb.from("mabaem_media").select("*").order("created_at", { ascending:false });
   if (error){ $("grid").innerHTML = `<p class="err">불러오기 실패: ${error.message}</p>`; return; }
   items = data; render();
+  const used = items.reduce((t, i) => t + (i.size || 0), 0);
+  $("usage").textContent = `지금까지 올린 용량: 약 ${(used/1048576).toFixed(0)}MB / 1024MB (미리보기 제외)`;
 }
 function render(){
   shown = items.filter(i => filter === "all" || i.kind === filter);
@@ -281,38 +298,98 @@ function makeThumb(file, kind){
   });
 }
 
-async function uploadAll(files){
-  if (!isAdmin) return;
-  for (const f of files){
-    const line = document.createElement("div");
-    line.textContent = `⏳ ${f.name}`;
-    $("progressList").prepend(line);
-    const kind = f.type.startsWith("video") ? "video" : f.type.startsWith("image") ? "image" : null;
-    if (!kind){ line.innerHTML = `<span class="err">✕ ${f.name} — 사진·동영상만 올릴 수 있어요</span>`; continue; }
-    if (f.size > MAX_SIZE){ line.innerHTML = `<span class="err">✕ ${f.name} — ${(f.size/1048576).toFixed(1)}MB, 50MB를 넘어요</span>`; continue; }
-    try{
-      const id = crypto.randomUUID();
-      const ext = (f.name.split(".").pop() || "bin").toLowerCase().replace(/[^a-z0-9]/g, "");
-      const path = `${kind}/${id}.${ext}`;
-      const up = await sb.storage.from(BUCKET).upload(path, f, { contentType:f.type, cacheControl:"31536000" });
-      if (up.error) throw up.error;
-      let thumb_path = null, width = null, height = null;
-      const t = await makeThumb(f, kind);
-      if (t && t.blob){
-        thumb_path = `thumb/${id}.jpg`;
-        width = t.w; height = t.h;
-        const tu = await sb.storage.from(BUCKET).upload(thumb_path, t.blob, { contentType:"image/jpeg", cacheControl:"31536000" });
-        if (tu.error) thumb_path = null;
-      }
-      const ins = await sb.from("mabaem_media").insert({ path, kind, thumb_path, width, height });
-      if (ins.error) throw ins.error;
-      line.innerHTML = `<span class="ok">✓ ${f.name}</span>`;
-    }catch(err){
-      line.innerHTML = `<span class="err">✕ ${f.name} — ${err.message}</span>`;
-    }
-  }
-  load();
+function compressImage(file){
+  return new Promise(resolve => {
+    if (!$("compress").checked || /gif|svg/.test(file.type)) return resolve(file);
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const max = 2560, w = img.naturalWidth, h = img.naturalHeight;
+      const scale = Math.min(1, max / Math.max(w, h));
+      const c = document.createElement("canvas");
+      c.width = Math.round(w * scale); c.height = Math.round(h * scale);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      c.toBlob(b => resolve(b && b.size < file.size ? new File([b], file.name.replace(/\.\w+$/, "") + ".jpg", { type:"image/jpeg" }) : file), "image/jpeg", 0.85);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); resolve(file); };
+    img.src = url;
+  });
 }
+
+let queue = [], failed = [], doneCount = 0, total = 0, stopped = false, running = false;
+const CONCURRENCY = 3;
+
+function updateTotal(){
+  $("totalBox").hidden = total === 0;
+  $("pfill").style.width = total ? (doneCount / total * 100) + "%" : "0";
+  const left = total - doneCount;
+  $("ptext").textContent = running
+    ? `${doneCount} / ${total} 완료 · 실패 ${failed.length}개 · 이 창을 닫지 마세요`
+    : `${doneCount} / ${total} 끝 · 실패 ${failed.length}개${left && stopped ? ` · 남은 ${left}개 멈춤` : ""}`;
+  $("retryBtn").hidden = running || failed.length === 0;
+  $("stopBtn").hidden = !running;
+}
+
+async function uploadOne(f){
+  const line = document.createElement("div");
+  line.textContent = `⏳ ${f.name}`;
+  $("progressList").prepend(line);
+  const kind = f.type.startsWith("video") ? "video" : f.type.startsWith("image") ? "image" : null;
+  if (!kind){ line.innerHTML = `<span class="err">✕ ${f.name} — 사진·동영상만 올릴 수 있어요</span>`; return "skip"; }
+  try{
+    const file = kind === "image" ? await compressImage(f) : f;
+    if (file.size > MAX_SIZE){ line.innerHTML = `<span class="err">✕ ${f.name} — ${(file.size/1048576).toFixed(1)}MB, 50MB를 넘어요</span>`; return "skip"; }
+    const id = crypto.randomUUID();
+    const ext = (file.name.split(".").pop() || "bin").toLowerCase().replace(/[^a-z0-9]/g, "") || "bin";
+    const path = `${kind}/${id}.${ext}`;
+    const up = await sb.storage.from(BUCKET).upload(path, file, { contentType:file.type, cacheControl:"31536000" });
+    if (up.error) throw up.error;
+    let thumb_path = null, width = null, height = null;
+    const t = await makeThumb(file, kind);
+    if (t && t.blob){
+      thumb_path = `thumb/${id}.jpg`; width = t.w; height = t.h;
+      const tu = await sb.storage.from(BUCKET).upload(thumb_path, t.blob, { contentType:"image/jpeg", cacheControl:"31536000" });
+      if (tu.error) thumb_path = null;
+    }
+    const ins = await sb.from("mabaem_media").insert({ path, kind, thumb_path, width, height, size:file.size });
+    if (ins.error) throw ins.error;
+    line.innerHTML = `<span class="ok">✓ ${f.name}</span>`;
+    return "ok";
+  }catch(err){
+    line.innerHTML = `<span class="err">✕ ${f.name} — ${err.message}</span>`;
+    return "fail";
+  }
+}
+
+async function worker(){
+  while (queue.length && !stopped){
+    const f = queue.shift();
+    const r = await uploadOne(f);
+    if (r === "fail") failed.push(f);
+    doneCount++; updateTotal();
+    if (doneCount % 20 === 0) load();
+  }
+}
+
+async function uploadAll(files){
+  if (!isAdmin || !files.length) return;
+  queue.push(...files); total += files.length; stopped = false;
+  updateTotal();
+  if (running) return;
+  running = true; updateTotal();
+  let lock = null;
+  try{ lock = await navigator.wakeLock?.request("screen"); }catch(e){}
+  await Promise.all(Array.from({ length:CONCURRENCY }, worker));
+  running = false;
+  try{ lock && lock.release(); }catch(e){}
+  updateTotal(); load();
+}
+$("stopBtn").onclick = () => { stopped = true; $("ptext").textContent = "지금 올리는 것까지만 하고 멈춰요…"; };
+$("retryBtn").onclick = () => {
+  const again = failed; failed = []; total -= again.length; doneCount -= again.length;
+  uploadAll(again);
+};
+window.addEventListener("beforeunload", e => { if (running){ e.preventDefault(); e.returnValue = ""; } });
 
 async function removeItem(it){
   if (!confirm("이 파일을 삭제할까요? 되돌릴 수 없어요.")) return;
