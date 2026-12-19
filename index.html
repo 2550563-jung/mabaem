@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>마뱀 앨범</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🦎</text></svg>">
+<style>
+  :root{
+    --bg:#faf8f3; --card:#ffffff; --ink:#2f3a2f; --sub:#7b857a; --line:#e7e3d8;
+    --accent:#6f9a5b; --accent-soft:#e8f0e1; --danger:#c8553d;
+    --radius:14px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:"Pretendard","Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif;}
+  header{position:sticky;top:0;z-index:5;background:rgba(250,248,243,.92);backdrop-filter:blur(8px);
+    border-bottom:1px solid var(--line)}
+  .bar{max-width:1100px;margin:0 auto;padding:14px 18px;display:flex;align-items:center;gap:12px}
+  .logo{font-size:22px;font-weight:800;letter-spacing:-.5px;display:flex;align-items:center;gap:8px}
+  .logo span.count{font-size:13px;font-weight:500;color:var(--sub)}
+  .spacer{flex:1}
+  button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--ink);
+    padding:8px 14px;border-radius:999px;transition:.15s}
+  button:hover{border-color:var(--accent)}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button.primary:hover{filter:brightness(1.05)}
+  button.ghost{border-color:transparent;background:transparent;color:var(--sub)}
+  button.danger{color:var(--danger);border-color:#f0d3cc}
+  main{max-width:1100px;margin:0 auto;padding:18px}
+  .filters{display:flex;gap:8px;margin-bottom:16px}
+  .filters button.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);font-weight:700}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
+  .item{position:relative;aspect-ratio:1;border-radius:var(--radius);overflow:hidden;background:#eee9dd;cursor:pointer}
+  .item img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .3s}
+  .item:hover img{transform:scale(1.04)}
+  .item .badge{position:absolute;right:8px;bottom:8px;background:rgba(0,0,0,.55);color:#fff;
+    font-size:12px;padding:3px 8px;border-radius:999px}
+  .item .del{position:absolute;top:6px;right:6px;display:none;padding:4px 9px;font-size:12px;background:rgba(255,255,255,.9)}
+  body.admin .item .del{display:block}
+  .empty{text-align:center;color:var(--sub);padding:80px 0}
+  .empty .big{font-size:56px}
+  /* 업로드 영역 */
+  #uploadBox{display:none;border:2px dashed var(--accent);background:var(--accent-soft);border-radius:var(--radius);
+    padding:18px;margin-bottom:16px;text-align:center}
+  body.admin #uploadBox{display:block}
+  #uploadBox.drag{background:#dce9d2}
+  #uploadBox p{margin:6px 0;color:var(--sub);font-size:14px}
+  #progressList{text-align:left;font-size:13px;margin-top:10px}
+  #progressList div{padding:3px 0}
+  .ok{color:var(--accent)} .err{color:var(--danger)}
+  /* 모달 */
+  .modal{position:fixed;inset:0;background:rgba(20,25,20,.88);display:none;align-items:center;justify-content:center;z-index:20}
+  .modal.show{display:flex}
+  .viewer{max-width:94vw;max-height:86vh;display:flex;flex-direction:column;align-items:center;gap:10px}
+  .viewer img,.viewer video{max-width:94vw;max-height:78vh;border-radius:10px;background:#000}
+  .viewer .cap{color:#eee;font-size:14px}
+  .nav{position:fixed;top:50%;transform:translateY(-50%);background:rgba(255,255,255,.15);color:#fff;border:none;
+    width:46px;height:46px;font-size:22px;padding:0}
+  .nav.prev{left:12px}.nav.next{right:12px}
+  .close{position:fixed;top:14px;right:14px;background:rgba(255,255,255,.15);color:#fff;border:none}
+  .dialog{background:var(--card);border-radius:18px;padding:22px;width:min(360px,92vw)}
+  .dialog h3{margin:0 0 14px}
+  .dialog input{width:100%;padding:10px 12px;margin-bottom:10px;border:1px solid var(--line);border-radius:10px;font:inherit}
+  .dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:6px}
+  .dialog .msg{font-size:13px;color:var(--sub);min-height:18px;margin-bottom:6px;word-break:break-all}
+  .userid{font-family:monospace;font-size:12px;background:#f2efe6;padding:6px 8px;border-radius:8px;display:block;margin:8px 0}
+  footer{text-align:center;color:var(--sub);font-size:12px;padding:30px 0}
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="logo">🦎 마뱀 앨범 <span class="count" id="count"></span></div>
+    <div class="spacer"></div>
+    <button class="ghost" id="authBtn">관리</button>
+  </div>
+</header>
+
+<main>
+  <div id="uploadBox">
+    <button class="primary" id="pickBtn">＋ 사진·동영상 올리기</button>
+    <p>여기로 파일을 끌어다 놓아도 돼요 · 파일당 최대 50MB</p>
+    <input type="file" id="fileInput" accept="image/*,video/*" multiple hidden>
+    <div id="progressList"></div>
+  </div>
+
+  <div class="filters">
+    <button data-f="all" class="on">전체</button>
+    <button data-f="image">사진</button>
+    <button data-f="video">동영상</button>
+  </div>
+
+  <div class="grid" id="grid"></div>
+  <div class="empty" id="empty" hidden><div class="big">🦎</div>아직 올라온 사진이 없어요</div>
+</main>
+<footer>마뱀 앨범</footer>
+
+<!-- 사진 보기 -->
+<div class="modal" id="viewer">
+  <button class="close" id="vClose">✕</button>
+  <button class="nav prev" id="vPrev">‹</button>
+  <div class="viewer" id="vBody"></div>
+  <button class="nav next" id="vNext">›</button>
+</div>
+
+<!-- 로그인 -->
+<div class="modal" id="loginModal">
+  <div class="dialog">
+    <h3 id="loginTitle">관리자 로그인</h3>
+    <div id="loginForm">
+      <input type="email" id="email" placeholder="이메일" autocomplete="email">
+      <input type="password" id="pw" placeholder="비밀번호 (6자 이상)" autocomplete="current-password">
+      <div class="msg" id="loginMsg"></div>
+      <div class="row">
+        <button class="ghost" id="signupBtn">처음이면 가입</button>
+        <button id="loginCancel">취소</button>
+        <button class="primary" id="loginBtn">로그인</button>
+      </div>
+    </div>
+    <div id="pendingBox" hidden>
+      <div class="msg">로그인은 됐지만 아직 관리자로 등록되지 않았어요. 아래 ID를 Claude에게 알려 주세요.</div>
+      <code class="userid" id="uid"></code>
+      <div class="row">
+        <button id="copyUid">ID 복사</button>
+        <button id="logoutBtn2">로그아웃</button>
+        <button class="primary" id="pendingClose">닫기</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const SUPABASE_URL = "https://nkeeayhodmauifevmaga.supabase.co";
+const SUPABASE_KEY = "sb_publishable_u7M3MApb_n-h-5gAUe4rTg_fN2kj4yW";
+const BUCKET = "mabaem";
+const MAX_SIZE = 50 * 1024 * 1024;
+
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const $ = id => document.getElementById(id);
+let items = [], shown = [], filter = "all", current = -1, isAdmin = false;
+
+const pub = p => sb.storage.from(BUCKET).getPublicUrl(p).data.publicUrl;
+
+/* ---------- 목록 ---------- */
+async function load(){
+  const { data, error } = await sb.from("mabaem_media").select("*").order("created_at", { ascending:false });
+  if (error){ $("grid").innerHTML = `<p class="err">불러오기 실패: ${error.message}</p>`; return; }
+  items = data; render();
+}
+function render(){
+  shown = items.filter(i => filter === "all" || i.kind === filter);
+  $("count").textContent = items.length ? `${items.length}개` : "";
+  $("empty").hidden = shown.length > 0;
+  $("grid").innerHTML = "";
+  shown.forEach((it, idx) => {
+    const d = document.createElement("div");
+    d.className = "item";
+    const thumb = it.thumb_path ? pub(it.thumb_path) : (it.kind === "image" ? pub(it.path) : "");
+    d.innerHTML = (thumb ? `<img loading="lazy" src="${thumb}" alt="">` : `<div style="display:grid;place-items:center;height:100%;font-size:40px">🎬</div>`)
+      + (it.kind === "video" ? `<span class="badge">▶ 동영상</span>` : "")
+      + `<button class="del">삭제</button>`;
+    d.onclick = () => openViewer(idx);
+    d.querySelector(".del").onclick = e => { e.stopPropagation(); removeItem(it); };
+    $("grid").appendChild(d);
+  });
+}
+document.querySelectorAll(".filters button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".filters button").forEach(x => x.classList.remove("on"));
+  b.classList.add("on"); filter = b.dataset.f; render();
+});
+
+/* ---------- 보기 ---------- */
+function openViewer(i){
+  current = i; const it = shown[i];
+  const url = pub(it.path);
+  $("vBody").innerHTML = (it.kind === "video"
+    ? `<video src="${url}" controls autoplay playsinline></video>`
+    : `<img src="${url}" alt="">`)
+    + `<div class="cap">${new Date(it.created_at).toLocaleDateString("ko-KR")}</div>`;
+  $("viewer").classList.add("show");
+}
+function closeViewer(){ $("viewer").classList.remove("show"); $("vBody").innerHTML = ""; }
+$("vClose").onclick = closeViewer;
+$("viewer").onclick = e => { if (e.target.id === "viewer") closeViewer(); };
+$("vPrev").onclick = () => openViewer((current - 1 + shown.length) % shown.length);
+$("vNext").onclick = () => openViewer((current + 1) % shown.length);
+document.addEventListener("keydown", e => {
+  if (!$("viewer").classList.contains("show")) return;
+  if (e.key === "Escape") closeViewer();
+  if (e.key === "ArrowLeft") $("vPrev").click();
+  if (e.key === "ArrowRight") $("vNext").click();
+});
+let tx = 0;
+$("viewer").addEventListener("touchstart", e => tx = e.touches[0].clientX, { passive:true });
+$("viewer").addEventListener("touchend", e => {
+  const dx = e.changedTouches[0].clientX - tx;
+  if (Math.abs(dx) > 60) (dx > 0 ? $("vPrev") : $("vNext")).click();
+});
+
+/* ---------- 로그인 ---------- */
+async function refreshAuth(){
+  const { data:{ session } } = await sb.auth.getSession();
+  if (!session){ isAdmin = false; document.body.classList.remove("admin"); $("authBtn").textContent = "관리"; return; }
+  const { data } = await sb.rpc("mabaem_is_admin");
+  isAdmin = !!data;
+  document.body.classList.toggle("admin", isAdmin);
+  $("authBtn").textContent = isAdmin ? "로그아웃" : "관리";
+  return session;
+}
+$("authBtn").onclick = async () => {
+  if (isAdmin){ await sb.auth.signOut(); refreshAuth(); return; }
+  const s = await refreshAuth();
+  $("loginModal").classList.add("show");
+  if (s && !isAdmin) showPending(s.user.id);
+};
+function showPending(id){
+  $("loginForm").hidden = true; $("pendingBox").hidden = false;
+  $("loginTitle").textContent = "관리자 등록 대기"; $("uid").textContent = id;
+}
+function closeLogin(){
+  $("loginModal").classList.remove("show");
+  $("loginForm").hidden = false; $("pendingBox").hidden = true;
+  $("loginTitle").textContent = "관리자 로그인"; $("loginMsg").textContent = "";
+}
+$("loginCancel").onclick = closeLogin;
+$("pendingClose").onclick = closeLogin;
+$("copyUid").onclick = () => navigator.clipboard.writeText($("uid").textContent).then(() => $("copyUid").textContent = "복사됨!");
+$("logoutBtn2").onclick = async () => { await sb.auth.signOut(); closeLogin(); refreshAuth(); };
+$("loginBtn").onclick = async () => {
+  $("loginMsg").textContent = "로그인 중…";
+  const { data, error } = await sb.auth.signInWithPassword({ email:$("email").value.trim(), password:$("pw").value });
+  if (error){ $("loginMsg").textContent = "로그인 실패: " + error.message; return; }
+  $("pw").value = "";
+  await refreshAuth();
+  if (isAdmin) closeLogin(); else showPending(data.user.id);
+};
+$("signupBtn").onclick = async () => {
+  $("loginMsg").textContent = "가입 중…";
+  const { data, error } = await sb.auth.signUp({ email:$("email").value.trim(), password:$("pw").value });
+  if (error){ $("loginMsg").textContent = "가입 실패: " + error.message; return; }
+  $("pw").value = "";
+  if (data.session){ await refreshAuth(); if (!isAdmin) showPending(data.user.id); }
+  else $("loginMsg").textContent = "가입 확인 메일을 보냈어요. 메일의 링크를 누른 뒤 여기서 로그인하세요.";
+};
+
+/* ---------- 업로드 ---------- */
+$("pickBtn").onclick = () => $("fileInput").click();
+$("fileInput").onchange = e => { uploadAll([...e.target.files]); e.target.value = ""; };
+const box = $("uploadBox");
+["dragenter","dragover"].forEach(t => box.addEventListener(t, e => { e.preventDefault(); box.classList.add("drag"); }));
+["dragleave","drop"].forEach(t => box.addEventListener(t, e => { e.preventDefault(); box.classList.remove("drag"); }));
+box.addEventListener("drop", e => uploadAll([...e.dataTransfer.files]));
+
+function makeThumb(file, kind){
+  return new Promise(resolve => {
+    const done = (src, w, h) => {
+      const scale = Math.min(1, 480 / Math.max(w, h));
+      const c = document.createElement("canvas");
+      c.width = Math.round(w * scale); c.height = Math.round(h * scale);
+      c.getContext("2d").drawImage(src, 0, 0, c.width, c.height);
+      c.toBlob(b => resolve({ blob:b, w, h }), "image/jpeg", 0.8);
+    };
+    const url = URL.createObjectURL(file);
+    if (kind === "image"){
+      const img = new Image();
+      img.onload = () => done(img, img.naturalWidth, img.naturalHeight);
+      img.onerror = () => resolve(null);
+      img.src = url;
+    } else {
+      const v = document.createElement("video");
+      v.muted = true; v.playsInline = true; v.preload = "metadata";
+      v.onloadeddata = () => { v.currentTime = Math.min(1, (v.duration || 2) / 2); };
+      v.onseeked = () => done(v, v.videoWidth, v.videoHeight);
+      v.onerror = () => resolve(null);
+      setTimeout(() => resolve(null), 8000);
+      v.src = url;
+    }
+  });
+}
+
+async function uploadAll(files){
+  if (!isAdmin) return;
+  for (const f of files){
+    const line = document.createElement("div");
+    line.textContent = `⏳ ${f.name}`;
+    $("progressList").prepend(line);
+    const kind = f.type.startsWith("video") ? "video" : f.type.startsWith("image") ? "image" : null;
+    if (!kind){ line.innerHTML = `<span class="err">✕ ${f.name} — 사진·동영상만 올릴 수 있어요</span>`; continue; }
+    if (f.size > MAX_SIZE){ line.innerHTML = `<span class="err">✕ ${f.name} — ${(f.size/1048576).toFixed(1)}MB, 50MB를 넘어요</span>`; continue; }
+    try{
+      const id = crypto.randomUUID();
+      const ext = (f.name.split(".").pop() || "bin").toLowerCase().replace(/[^a-z0-9]/g, "");
+      const path = `${kind}/${id}.${ext}`;
+      const up = await sb.storage.from(BUCKET).upload(path, f, { contentType:f.type, cacheControl:"31536000" });
+      if (up.error) throw up.error;
+      let thumb_path = null, width = null, height = null;
+      const t = await makeThumb(f, kind);
+      if (t && t.blob){
+        thumb_path = `thumb/${id}.jpg`;
+        width = t.w; height = t.h;
+        const tu = await sb.storage.from(BUCKET).upload(thumb_path, t.blob, { contentType:"image/jpeg", cacheControl:"31536000" });
+        if (tu.error) thumb_path = null;
+      }
+      const ins = await sb.from("mabaem_media").insert({ path, kind, thumb_path, width, height });
+      if (ins.error) throw ins.error;
+      line.innerHTML = `<span class="ok">✓ ${f.name}</span>`;
+    }catch(err){
+      line.innerHTML = `<span class="err">✕ ${f.name} — ${err.message}</span>`;
+    }
+  }
+  load();
+}
+
+async function removeItem(it){
+  if (!confirm("이 파일을 삭제할까요? 되돌릴 수 없어요.")) return;
+  const paths = [it.path, it.thumb_path].filter(Boolean);
+  const r = await sb.storage.from(BUCKET).remove(paths);
+  if (r.error){ alert("삭제 실패: " + r.error.message); return; }
+  const d = await sb.from("mabaem_media").delete().eq("id", it.id);
+  if (d.error){ alert("삭제 실패: " + d.error.message); return; }
+  load();
+}
+
+sb.auth.onAuthStateChange(() => refreshAuth());
+refreshAuth();
+load();
+</script>
+</body>
+</html>
