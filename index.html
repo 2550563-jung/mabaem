@@ -85,11 +85,13 @@
 
 <main>
   <div id="uploadBox">
-    <button class="primary" id="pickBtn">＋ 사진·동영상 올리기</button>
+    <button class="primary" id="pickBtn">＋ 사진·동영상 고르기</button>
+    <button class="primary" id="folderBtn">📁 폴더째 올리기</button>
     <p>여러 개를 한꺼번에 골라도 돼요 · 여기로 끌어다 놓아도 돼요 · 파일당 최대 50MB</p>
     <label class="opt"><input type="checkbox" id="compress" checked> 사진 용량 줄여서 올리기 (긴 변 2560px, 권장)</label>
     <p id="usage"></p>
     <input type="file" id="fileInput" accept="image/*,video/*" multiple hidden>
+    <input type="file" id="folderInput" webkitdirectory directory multiple hidden>
     <div id="totalBox" hidden>
       <div class="pbar"><div id="pfill"></div></div>
       <div id="ptext"></div>
@@ -266,6 +268,16 @@ $("signupBtn").onclick = async () => {
 /* ---------- 업로드 ---------- */
 $("pickBtn").onclick = () => $("fileInput").click();
 $("fileInput").onchange = e => { uploadAll([...e.target.files]); e.target.value = ""; };
+$("folderBtn").onclick = () => $("folderInput").click();
+$("folderInput").onchange = e => {
+  const all = [...e.target.files];
+  const media = all.filter(f => /^(image|video)\//.test(f.type) || /\.(jpe?g|png|gif|webp|heic|heif|mp4|mov|3gp|webm|mkv)$/i.test(f.name));
+  e.target.value = "";
+  if (!media.length){ alert("이 폴더에서 사진·동영상을 찾지 못했어요."); return; }
+  if (!confirm(`폴더에서 사진·동영상 ${media.length}개를 찾았어요. 모두 올릴까요?`)) return;
+  uploadAll(media);
+};
+if (!("webkitdirectory" in document.createElement("input"))) $("folderBtn").hidden = true;
 const box = $("uploadBox");
 ["dragenter","dragover"].forEach(t => box.addEventListener(t, e => { e.preventDefault(); box.classList.add("drag"); }));
 ["dragleave","drop"].forEach(t => box.addEventListener(t, e => { e.preventDefault(); box.classList.remove("drag"); }));
@@ -334,7 +346,7 @@ async function uploadOne(f){
   const line = document.createElement("div");
   line.textContent = `⏳ ${f.name}`;
   $("progressList").prepend(line);
-  const kind = f.type.startsWith("video") ? "video" : f.type.startsWith("image") ? "image" : null;
+  const kind = f.type.startsWith("video") || /\.(mp4|mov|3gp|webm|mkv)$/i.test(f.name) ? "video" : f.type.startsWith("image") || /\.(jpe?g|png|gif|webp|heic|heif)$/i.test(f.name) ? "image" : null;
   if (!kind){ line.innerHTML = `<span class="err">✕ ${f.name} — 사진·동영상만 올릴 수 있어요</span>`; return "skip"; }
   try{
     const file = kind === "image" ? await compressImage(f) : f;
